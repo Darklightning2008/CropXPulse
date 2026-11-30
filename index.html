@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>CropPulse</title>
+<style>
+:root{--g:#176b43;--bg:#f4f7f4;--c:#fff;--t:#1b2a21;--m:#5b6b61;--b:#d5ded8;--w:#b45309}
+@media(prefers-color-scheme:dark){:root{--bg:#121a15;--c:#1b261f;--t:#e8f0ea;--m:#9db0a3;--b:#2e3d33;--g:#4cc38a;--w:#f0a050}}
+*{box-sizing:border-box}body{margin:0;font:16px/1.45 system-ui,sans-serif;background:var(--bg);color:var(--t);padding-bottom:76px}
+header{background:var(--g);color:#fff;padding:12px 16px}header h1{margin:0;font-size:20px}header small{opacity:.85}
+main{padding:12px;max-width:720px;margin:auto}.card{background:var(--c);border:1px solid var(--b);border-radius:12px;padding:14px;margin-bottom:12px}
+h2{font-size:17px;margin:0 0 8px}label{display:block;font-size:14px;color:var(--m);margin:8px 0 2px}
+input,select{width:100%;padding:12px;font-size:16px;border:1px solid var(--b);border-radius:8px;background:var(--c);color:var(--t)}
+button{min-height:48px;padding:0 16px;font-size:16px;border-radius:10px;border:0;background:var(--g);color:#fff;cursor:pointer;margin-top:8px}
+button.s{background:transparent;color:var(--g);border:2px solid var(--g)}button.on{outline:3px solid var(--w)}
+nav{position:fixed;bottom:0;left:0;right:0;display:flex;background:var(--c);border-top:1px solid var(--b);padding-bottom:env(safe-area-inset-bottom,0)}
+nav button{flex:1;margin:0;border-radius:0;background:none;color:var(--m);font-size:13px;min-height:56px}nav button.a{color:var(--g);font-weight:700}
+.esi{font-size:42px;font-weight:700}.pill{display:inline-block;padding:4px 10px;border-radius:99px;border:2px solid var(--g);font-weight:700}
+.row{display:flex;gap:8px}.row>*{flex:1}.m{color:var(--m);font-size:14px}.warn{color:var(--w);font-weight:600}
+table{width:100%;border-collapse:collapse;font-size:14px}td,th{padding:4px;border-bottom:1px solid var(--b);text-align:left}
+.q{padding:8px 0;border-bottom:1px solid var(--b)}.hl{border-left:5px solid var(--g);padding-left:8px}
+</style></head><body>
+<header><h1>🌱 CropPulse</h1><small>Crop disease early warning and crop care</small></header>
+<main id="app"></main>
+<nav id="nav"></nav>
+<script>
+// ===== Source data (v4 document + corrected temperature tables). Bands: [upper bound inclusive, score]; inputs rounded to whole numbers. =====
+const MO=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+const TG=[[19,30],[29,80],[35,100],[99,60]];
+const D={
+blast:{n:'Rice blast',c:'rice',w:[.25,.3,.2,.15,.1],t:[[14,10],[19,50],[24,80],[28,100],[32,60],[99,20]],h:[[69,10],[79,30],[89,60],[100,80]],
+ g:{Seedling:40,Tillering:70,'Panicle initiation':85,'Heading / flowering':100,'Grain filling':70,Maturity:30},
+ r:{'Dry, no dew or fog':10,'Light scattered rain':60,'Frequent light rain, cloudy weather':80,'Fog / heavy dew / continuous drizzle':100,'Heavy continuous rain but leaves dry quickly':50},
+ p:[25,30,35,40,45,60,75,85,90,95,80,40],wet:1},
+sheath:{n:'Rice sheath blight',c:'rice',w:[.25,.3,.2,.1,.15],t:[[19,10],[24,40],[27,70],[32,100],[35,70],[99,30]],h:[[69,10],[79,30],[84,60],[94,85],[100,100]],
+ g:{Seedling:20,Tillering:60,'Late tillering / panicle initiation':90,'Heading / flowering':100,'Grain filling':80,Maturity:40},
+ r:{'Dry weather':10,'Occasional rain':40,'Frequent showers':80,'Continuous rain / humid overcast weather':100},p:[20,25,30,40,50,65,80,85,90,95,75,35]},
+blb:{n:'Rice bacterial leaf blight',c:'rice',w:[.25,.25,.2,.15,.15],t:[[19,10],[24,40],[34,100],[99,50]],h:[[59,10],[69,30],[79,70],[89,90],[100,100]],
+ g:{Seedling:20,Tillering:60,'Late tillering':85,'Heading / flowering':100,'Grain filling':80,Maturity:40},
+ r:{'Dry, calm weather':10,'Light rain, low wind':40,'Moderate rain':60,'Heavy continuous rain':85,'Heavy rain plus strong wind':100,'Flooded field / excess water':90},p:[20,25,30,45,60,75,85,90,90,80,60,35]},
+brown:{n:'Rice brown spot',c:'rice',w:[.25,.25,.25,.1,.15],t:[[15,10],[19,30],[22,50],[24,70],[30,100],[33,70],[36,40],[99,10]],h:[[69,10],[79,30],[85,60],[90,80],[100,100]],
+ g:{Seedling:30,Tillering:50,'Panicle initiation':70,'Flowering / heading':85,'Grain filling':100,Maturity:40},
+ rm:[[49,80],[100,60],[200,40],[9999,30]],p:[20,25,30,35,40,50,65,80,90,85,70,35]},
+redrot:{n:'Sugarcane red rot',c:'cane',w:[.2,.25,.15,.2,.2],t:[[17,20],[19,60],[30,100],[35,60],[99,20]],h:[[69,10],[79,50],[89,80],[100,100]],
+ g:{'Planting / sett germination':90,Tillering:70,'Grand growth':60,'Maturity / harvest':80},
+ r:{'Dry weather':20,'Drizzle / cloudy weather':80,'Heavy rain or waterlogging':100},p:[45,50,55,60,70,80,90,95,90,80,65,50]},
+smut:{n:'Sugarcane smut',c:'cane',w:[.25,.15,.2,.15,.25],t:[[19,30],[27,70],[35,100],[99,70]],h:[[49,70],[69,90],[85,70],[100,50]],
+ g:{'Planting / settling':100,'Early tillering':90,Tillering:70,'Grand growth':40,Maturity:20},
+ r:{'Dry, hot weather':90,'Moderate rain':60,'Wet conditions supporting teliospore development':80},p:[45,50,55,60,65,70,70,70,70,65,60,45]},
+wilt:{n:'Sugarcane wilt',c:'cane',w:[.15,.2,.2,.25,.2],t:TG,h:[[59,20],[79,60],[100,100]],
+ g:{'Planting / germination':100,Tillering:80,'Grand growth':60,Maturity:40},
+ r:{'Well-drained, normal rainfall':20,'Heavy rain':80,'Flooding / waterlogging / poor drainage':100},p:[40,45,50,55,65,80,90,95,90,80,65,45]},
+pokkah:{n:'Sugarcane pokkah boeng',c:'cane',w:[.25,.3,.2,.15,.1],t:[[19,20],[30,100],[32,90],[35,50],[99,20]],h:[[59,10],[69,40],[80,100],[85,90],[100,80]],
+ g:{'Early tillering':80,'Active tillering':100,'Grand growth':80,Maturity:30},
+ r:{'Dry weather':10,'Drizzle / cloudy weather':80,'Heavy rain during rapid growth':100},p:[20,25,35,50,70,90,100,100,95,80,50,25]},
+grassy:{n:'Sugarcane grassy shoot',c:'cane',w:[.15,.2,.15,.15,.35],t:TG,h:[[59,30],[79,60],[100,90]],
+ g:{'Planting / early growth':100,Tillering:80,'Grand growth':50,Maturity:20},
+ r:{'Dry weather':30,'Moderate rain':60,'Continuous rain / high vector activity':90},p:[40,45,50,55,60,70,80,85,80,70,60,45]},
+rsd:{n:'Sugarcane ratoon stunting disease',c:'cane',w:[.1,.1,.2,.15,.45],t:[[19,30],[29,70],[35,90],[99,70]],h:[[59,70],[79,50],[100,30]],
+ g:{'Plant crop':60,'First ratoon':90,'Second or later ratoon':100},
+ r:{'Adequate, well-distributed rainfall':20,'Mild moisture stress':60,'Drought / moisture stress':100},p:[40,45,50,55,60,70,80,85,80,70,60,45]},
+scald:{n:'Sugarcane leaf scald',c:'cane',w:[.15,.2,.15,.15,.35],t:TG,h:[[59,20],[79,60],[100,100]],
+ g:{'Planting / early growth':100,Tillering:80,'Grand growth':60,Maturity:30},
+ r:{'Dry weather':20,'Moderate rain':60,'Heavy rain / wet foliage':90},p:[40,45,50,55,65,75,85,90,85,75,60,45]},
+yld:{n:'Sugarcane yellow leaf disease',c:'cane',w:[.15,.2,.15,.15,.35],t:TG,h:[[59,30],[79,60],[100,90]],
+ g:{'Early growth':90,Tillering:100,'Grand growth':80,Maturity:40},
+ r:{'Dry weather':40,'Moderate rain':70,'Continuous rain / high vector activity':90},p:[50,55,60,65,70,75,80,85,85,80,70,55]}};
+const NOTE={brown:'Brown spot: the document says T weight 20% in one place and 0.25 in the formula; 0.25 is used (weights then total 100%). Rainfall is labelled weekly and monthly in the source; the 7-day total is used. Under review.',
+ rsd:'RSD humidity has no numeric ranges in the source. Software default: low below 60%, moderate 60–79%, high 80% and above. RSD, grassy shoot, leaf scald and yellow leaf depend mostly on seed cane and insects, so treat as experimental.',
+ blast:'Rice blast: leaf-wetness hours (if entered) are scored from the same table as humidity; the 8–9 hour gap in the source is scored as 80. Under review.'};
+// Symptom questions: V = very strong, S = strong, P = supports/possible (not counted as key symptom)
+const Q={
+blast:['S|Do leaves have diamond-shaped or spindle-shaped lesions?','S|Do lesions have a gray center and brown margin?','S|Are lesions present on the leaf collar?','S|Is the node blackish, soft, or broken easily?','S|Is the base of the panicle/neck grayish brown?','S|Are panicles falling over or producing few/no grains?','P|Did symptoms appear during cool, humid, wet-leaf conditions?'],
+sheath:['S|Are there oval or elliptical lesions on leaf sheaths?','S|Did lesions start near the water/soil line?','S|Are lesions greenish-gray, water-soaked, or grayish-white?','S|Do older lesions have brown margins?','S|Are lesions spreading from lower sheaths to upper leaves?','P|Are leaves drying or dying faster than normal?','P|Are young tillers dying or damaged?','P|Is the crop dense, closely spaced, or under high nitrogen?'],
+blb:['S|Are leaf margins yellowing and drying?','S|Are there yellow-orange water-soaked stripes on leaves?','S|Do lesions have wavy margins?','S|Are lesions moving from leaf tip toward leaf base?','V|Do you see milky droplets or yellow beads on leaves?','S|Are seedlings wilting, rolling, or dying?','P|Did heavy rain and strong wind occur recently?','P|Is nitrogen application high?'],
+brown:['S|Are there many small brown or purple-brown spots on leaves?','S|Are spots circular or oval?','S|Do spots have light-brown or gray centers?','S|Do spots have reddish-brown margins?','P|Are symptoms mainly on leaves rather than leaf sheaths?','P|Is the crop under drought, nutrient deficiency, or poor soil-health stress?','P|Did high humidity and wet leaves occur recently?'],
+redrot:['S|Are spindle/heart leaves drying?','S|Is the inside of the cane reddish?','V|Are there white spots across the red internal tissue?','V|Does the cane smell sour when cut?','S|Are there black dots on the rind or nodes?','S|Is the cane hollow, shriveled, or discolored?','P|Did infected-looking setts show poor germination?'],
+smut:['V|Is there a whip-like structure from the growing point?','S|Is the whip covered by a silvery/grey membrane?','V|Does the whip release black powdery spores?','S|Are affected canes thin with shortened internodes?','S|Are lateral buds sprouting excessively?','P|Are leaves narrow, erect, and grass-like?','S|Did the seed cane or nearby field have smut before?'],
+wilt:['S|Are leaves gradually yellowing and drying?','S|Is the cane shrinking, withering, or drying?','S|Is the internal pith purple or brown?','V|Are there boat-shaped cavities in internodes?','P|Is the field poorly drained or waterlogged?','S|Did the previous crop have wilt or red rot?','P|Did symptoms appear during monsoon/post-monsoon?'],
+pokkah:['S|Are young spindle leaves pale near the base?','S|Are young leaves twisted, wrinkled, or shortened?','S|Are there red specks or stripes on young leaves?','S|Is the top/spindle rotting?','V|Are there knife-cut-like marks on the stalk?','S|Are symptoms mainly on young leaves/growing point?','P|Did symptoms appear during rainy/humid weather?'],
+grassy:['S|Are there many thin, crowded tillers from the base?','S|Are leaves narrow, pale yellow, or chlorotic?','S|Are internodes very short?','S|Is millable-cane formation poor or absent?','S|Did seed cane come from an infected/unknown source?','S|Was the same field previously affected?','P|Are aphids or sucking insects present?'],
+rsd:['P|Is growth uneven, with some clumps much smaller?','P|Is this a ratoon crop?','S|Did the previous crop show poor vigor or stunting?','S|Was seed cane from an infected/unverified source?','S|Were cutting tools used without disinfection?','P|Is the crop under drought or moisture stress?','P|Are vascular bundles orange-red in mature stems?','P|Is there salmon-pink discoloration in young nodes?'],
+scald:['S|Are there thin white pencil-line streaks along veins?','S|Do streaks have yellow borders?','S|Are leaf margins pale, scalded, or bleached?','S|Are there many thin, papery, white leaves?','S|Is there excessive tillering?','S|Are internodes shortened and plants stunted?','S|Did seed cane or cutting tools come from an infected source?','P|Did drought, waterlogging, or low temperature occur?'],
+yld:['V|Is the underside of the leaf midrib yellow?','S|Is yellowing mainly on leaves 3–6 from the top?','S|Is yellowing spreading from midrib into leaf blade?','P|Are leaves generally yellow from a distance?','S|Are internodes shortened near the crown?','S|Are leaves bunched at the crown?','P|Are aphids present?','S|Did seed cane come from an infected source?']};
+const ACT={blast:'Confirm with local extension officer or plant clinic before treatment.',sheath:'Improve canopy airflow, avoid excess nitrogen, follow local extension advice.',blb:'Improve drainage, avoid excess nitrogen, seek local extension confirmation.',brown:'Correct nutrient/water stress and seek local extension advice before any fungicide.',redrot:'Do not use affected cane as seed; contact extension officer for confirmation.',smut:'Remove and destroy whips safely; do not use affected cane as seed.',wilt:'Improve drainage and seek extension confirmation.',pokkah:'Monitor closely and follow local extension guidance.',grassy:'Do not use affected clumps as seed; seek extension confirmation.',rsd:'RSD cannot be confirmed from symptoms alone. Confirm by laboratory testing; use disease-free seed cane and disinfected cutting tools.',scald:'Do not use affected cane as seed; disinfect tools; seek extension confirmation.',yld:'Do not use affected cane as seed; manage aphids; seek extension confirmation.'};
+// Fertilizer chart: [when, stage, nutrient, product, schedule, startDay, endDay, brand keys]
+const BR={urea:'Urea: IFFCO Urea, Chambal Uttam Urea, Coromandel Urea',dap:'DAP/SSP: IFFCO DAP, Coromandel DAP/SSP, Paradeep DAP/SSP',mop:'MOP: IFFCO MOP, Coromandel MOP, Paradeep MOP',npk:'NPK complex: Coromandel NPK, Paradeep NPK (cane: Suphala / Uramphos-type)',zn:'Zinc sulphate: IFFCO Zinc Sulphate Monohydrate',psb:'PSB culture (with organic manure/compost)'};
+const F={rice:[
+['Before transplanting','Land preparation','Organic matter','Well-decomposed FYM / compost / green manure','Apply FYM 2–3 weeks before sowing.',null,null,[]],
+['Day 0 (transplanting)','Establishment','Phosphorus, nitrogen, potassium','DAP or SSP + MOP + urea, or a suitable NPK complex','Apply all P, 50% of N and 50% of K as basal dose.',0,0,['dap','mop','urea','npk']],
+['Day 25–30','Early tillering','Nitrogen','Urea','Apply 25% of nitrogen as first top dressing.',25,30,['urea']],
+['Day 45–55','Active tillering / panicle initiation','Nitrogen, potassium','Urea + MOP','Apply remaining 25% of nitrogen and 50% of potash as second top dressing.',45,55,['urea','mop']],
+['Panicle initiation','Reproductive stage','Nitrogen only if needed','Urea','ICAR-CRRI schedules the final nitrogen split at panicle initiation.',null,null,['urea']],
+['Flowering / heading','Reproductive stage','Usually no new fertilizer','None','Avoid unnecessary nitrogen; ICAR notes excess nitrogen favours sheath blight.',null,null,[]],
+['Grain filling','Grain development','Usually no new fertilizer','None','Avoid late nitrogen unless deficiency is confirmed.',null,null,[]],
+['Optional','Any','Zinc','Zinc sulphate','Listed as an option in the chart; timing not given there.',null,null,['zn']]],
+cane:[
+['Before planting','Land preparation','Organic matter','Well-decomposed cow dung manure / compost','Apply 10–12 tonnes/ha and incorporate into soil.',null,null,['psb']],
+['Day 0 (planting)','Germination / establishment','Nitrogen, phosphorus, potassium','Urea or complex fertilizer + DAP/SSP + MOP','Apply basal dose in furrows at 10–12 cm depth before planting.',0,0,['urea','npk','dap','mop']],
+['Day 30–45','Germination / early tillering','Nitrogen','Urea','First nitrogen top dressing.',30,45,['urea']],
+['Day 60–75','Tillering','Nitrogen','Urea','Second nitrogen top dressing.',60,75,['urea']],
+['Day 90–120','Grand growth','Nitrogen, potassium','Urea + MOP','Remaining nitrogen and potassium as per local schedule and soil test.',90,120,['urea','mop']],
+['Day 120–180','Active grand growth','Potassium, nitrogen if needed','MOP + urea','Maintain nutrition during rapid cane growth.',120,180,['mop','urea']],
+['Day 180 onward','Maturity','Usually no new fertilizer','None','Avoid unnecessary late nitrogen; focus on irrigation and maturity.',181,999,[]],
+['Optional','Any','Zinc','Zinc sulphate','Listed as an option in the chart; timing not given there.',null,null,['zn']]]};
+const DIST={Thanjavur:[10.787,79.139],Tiruchirappalli:[10.805,78.686],Madurai:[9.925,78.12],Coimbatore:[11.017,76.956],Salem:[11.664,78.146],Erode:[11.341,77.717],Villupuram:[11.939,79.494],Cuddalore:[11.748,79.768],Thiruvarur:[10.772,79.636],Tirunelveli:[8.713,77.756],Chennai:[13.083,80.27]};
+// ===== Engine =====
+const band=(a,v)=>{for(const [u,s] of a)if(v<=u)return s;return a[a.length-1][1]};
+function esi(id,i){const d=D[id],m=new Date().getMonth();const miss=[];
+ const T=i.T===''||i.T==null?null:band(d.t,Math.round(+i.T));
+ let H=i.RH===''||i.RH==null?null:band(d.h,Math.round(+i.RH));
+ if(d.wet&&i.wet!==''&&i.wet!=null){const w=+i.wet;H=Math.max(H||0,w>=9?100:w>=6?80:0)||H}
+ const G=i.stage&&d.g[i.stage]!=null?d.g[i.stage]:null;
+ let R=null;if(d.rm){if(i.rain!==''&&i.rain!=null)R=band(d.rm,+i.rain)}else if(i.rcat&&d.r[i.rcat]!=null)R=d.r[i.rcat];
+ const S=[['Temperature',T],['Humidity',H],['Growth stage',G],['Rainfall',R],['Month history',d.p[m]]];
+ S.forEach(s=>{if(s[1]==null)miss.push(s[0])});
+ if(miss.length)return{miss};
+ const v=S.reduce((a,s,k)=>a+d.w[k]*s[1],0);return{v:Math.round(v),S,w:d.w,ver:'v4-provisional'}}
+const cat=v=>v<25?'Low':v<50?'Moderate':v<75?'High':'Very high';
+const icon=v=>v<25?'🟢':v<50?'🟡':v<75?'🟠':'🔴';
+function interp(id,ans){const q=Q[id],n=q.length;let a=0,k=0,vy=0,sp=0;
+ q.forEach((s,i)=>{const x=ans[i];if(x==='y'||x==='n')a++;if(x==='y'){if(s[0]==='V'){k++;vy++}else if(s[0]==='S')k++;else sp++}});
+ if(a<Math.ceil(n/2))return{t:'Insufficient observations to interpret',d:'Answer more questions. “Not sure” is not counted as “No”.',a,k,sp};
+ let t;if(vy)t='Important symptom reported — strong possible match; expert inspection recommended';
+ else if(k>=4)t='High possibility — contact extension officer / plant clinic';else if(k===3)t='Possible match — scout and seek confirmation';
+ else if(k===2)t='Low–medium possibility — monitor closely';else t='Weather may be favourable, but few matching symptoms reported';
+ return{t,d:ACT[id],a,k,sp}}
+// ===== State =====
+const ls={get(k,d){try{return JSON.parse(localStorage.getItem(k))??d}catch(e){return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
+let fields=ls.get('cp_f',[]),cur=ls.get('cp_cur',0),tab='home',W={},dis=null,ans={},res=null;
+const sv=()=>{ls.set('cp_f',fields);ls.set('cp_cur',cur)};
+const $=s=>document.querySelector(s),fld=()=>fields[cur];
+const age=f=>{if(!f||!f.plant)return null;const n=Math.floor((Date.now()-new Date(f.plant))/864e5);return n<0?null:n};
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+// ===== Views =====
+function nav(){$('#nav').innerHTML=[['home','🏠','Home'],['mon','🧪','Monitor'],['insp','🔍','Inspect'],['fert','🌾','Crop care'],['fields','📍','Fields']].map(([k,i,l])=>`<button class="${tab===k?'a':''}" onclick="go('${k}')">${i}<br>${l}</button>`).join('')}
+function go(t){tab=t;render()}
+function picker(){if(!fields.length)return'';return`<label>Field</label><select onchange="cur=+this.value;sv();W={};res=null;render()">${fields.map((f,i)=>`<option value="${i}" ${i===cur?'selected':''}>${esc(f.name)} — ${f.crop==='rice'?'Rice':'Sugarcane'}</option>`).join('')}</select>`}
+function render(){nav();const a=$('#app');
+ if(!fields.length&&tab!=='fields')tab='fields';
+ a.innerHTML=({home:vHome,mon:vMon,insp:vInsp,fert:vFert,fields:vFields})[tab]();}
+function vFields(){const o=Object.keys(DIST).map(d=>`<option>${d}</option>`).join('');
+ return`<div class="card"><h2>${fields.length?'My fields':'Welcome — add your first field'}</h2>${fields.map((f,i)=>`<div class="q"><b>${esc(f.name)}</b> · ${f.crop==='rice'?'Rice':'Sugarcane'} · ${esc(f.loc)}<br><span class="m">Planted: ${f.plant||'Not entered'}</span><br><button class="s" onclick="cur=${i};sv();go('home')">Open</button> <button class="s" onclick="if(confirm('Delete this field and its records?')){fields.splice(${i},1);cur=0;sv();render()}">Delete</button></div>`).join('')}</div>
+<div class="card"><h2>Add a field</h2><label>Field name</label><input id="fn" placeholder="e.g. North Field">
+<label>Crop</label><select id="fc"><option value="rice">Rice</option><option value="cane">Sugarcane</option></select>
+<label>Planting / transplanting date (optional)</label><input id="fp" type="date">
+<label>District</label><select id="fd">${o}</select>
+<label>Exact latitude, longitude (optional, for your own field)</label><div class="row"><input id="fla" placeholder="Latitude"><input id="flo" placeholder="Longitude"></div>
+<button class="s" onclick="gps()">📍 Use my GPS</button><div class="m" id="gm"></div>
+<button onclick="addF()">Save field</button></div>`}
+function gps(){navigator.geolocation?navigator.geolocation.getCurrentPosition(p=>{$('#fla').value=p.coords.latitude.toFixed(4);$('#flo').value=p.coords.longitude.toFixed(4);$('#gm').textContent='GPS captured.'},()=>{$('#gm').textContent='GPS not available or permission denied.'}):$('#gm').textContent='GPS not supported.'}
+function addF(){const n=$('#fn').value.trim();if(!n){alert('Enter a field name');return}
+ const d=$('#fd').value;let la=parseFloat($('#fla').value),lo=parseFloat($('#flo').value);const own=!isNaN(la)&&!isNaN(lo);if(!own){[la,lo]=DIST[d]}
+ fields.push({name:n,crop:$('#fc').value,plant:$('#fp').value,lat:la,lon:lo,loc:own?`GPS/manual (${d})`:d+' (district centre)'});cur=fields.length-1;sv();W={};tab='home';render()}
+function vHome(){const f=fld(),ag=age(f),rows=F[f.crop],cr=ag==null?-1:rows.findIndex(r=>r[5]!=null&&ag>=r[5]&&ag<=r[6]);const ins=ls.get('cp_i',[]).filter(x=>x.f===f.name).slice(-1)[0];
+ return`<div class="card">${picker()}<h2 style="margin-top:12px">${esc(f.name)}</h2><p>${f.crop==='rice'?'Rice':'Sugarcane'} · ${esc(f.loc)}<br>Crop age: ${ag==null?'Not available (enter planting date)':ag+' days'}<br>Growth stage: you choose it in Monitor (no variety calendar supplied).</p></div>
+<div class="card"><h2>Next farm activity</h2>${cr>=0?`<div class="hl"><b>${rows[cr][0]}</b> — ${rows[cr][2]}<br>${rows[cr][4]}</div>`:'<p class="m">No day-based activity is due today. See Crop care for the full schedule.</p>'}</div>
+<div class="card"><h2>Disease watch</h2><p>${ins?`Last inspection: ${ins.dn} on ${ins.date} — ${esc(ins.t)}`:'No inspection recorded yet.'}</p><button onclick="go('mon')">Check disease conditions</button></div>`}
+function vMon(){const f=fld(),ids=Object.keys(D).filter(k=>D[k].c===f.crop);dis=ids.includes(dis)?dis:ids[0];const d=D[dis];
+ const cats=d.r?Object.keys(d.r).map(k=>`<option ${W.rcat===k?'selected':''}>${k}</option>`).join(''):'';
+ const gs=Object.keys(d.g).map(k=>`<option ${W.stage===k?'selected':''}>${k}</option>`).join('');
+ let out='';if(W._calc){const r=esi(dis,W);out=r.miss?`<div class="card"><h2>Result</h2><p class="warn">Insufficient information to provide a reliable assessment.</p><p>Missing: ${r.miss.join(', ')}.</p></div>`:
+ `<div class="card"><h2>Environmental Suitability Index (ESI)</h2><div class="esi">${icon(r.v)} ${r.v}<span class="m"> / 100</span></div><span class="pill">${cat(r.v)}</span> <span class="m">provisional category</span>
+ <table style="margin-top:10px"><tr><th>Part</th><th>Score</th><th>Weight</th></tr>${r.S.map((s,i)=>`<tr><td>${s[0]}</td><td>${s[1]}</td><td>${Math.round(r.w[i]*100)}%</td></tr>`).join('')}</table>
+ <p class="m">${r.v>=50?'Conditions may be favourable for '+d.n.toLowerCase()+' in this field. Please inspect your crop today. This is an environmental warning, not confirmation of disease.':'No inspection alert at this level, but routine scouting is still advised.'}</p>
+ ${r.v>=50?`<button onclick="tab='insp';render()">Inspect field now</button>`:''}
+ <p class="m">ESI is not a probability of infection. Model ${r.ver}; categories are software defaults, not validated thresholds. Computed ${new Date().toLocaleString()}.</p></div>`}
+ return`<div class="card">${picker()}<label>Disease</label><select onchange="dis=this.value;W.rcat='';W.stage='';W._calc=0;render()">${ids.map(k=>`<option value="${k}" ${k===dis?'selected':''}>${D[k].n}</option>`).join('')}</select>
+ <button class="s" onclick="live()">☁️ Load live weather for this field</button><div class="m" id="wm">${W.src||'No weather loaded. Enter values manually or load live weather.'}</div></div>
+ <div class="card"><h2>Field conditions</h2>
+ <label>Mean temperature today (°C)</label><input id="wT" type="number" step="0.1" value="${W.T??''}">
+ <label>Relative humidity (%)</label><input id="wRH" type="number" value="${W.RH??''}">
+ ${d.wet?`<label>Leaf wetness hours (optional, only if you measured it)</label><input id="wwet" type="number" value="${W.wet??''}">`:''}
+ ${d.rm?`<label>Rainfall in the last 7 days (mm)</label><input id="wrain" type="number" value="${W.rain??''}">`:`<label>Rainfall condition ${W.rd?`<span class="m">(rain today: ${W.rd} mm)</span>`:''}</label><select id="wrc"><option value="">Select</option>${cats}</select>`}
+ <label>Crop growth stage</label><select id="wst"><option value="">Select</option>${gs}</select>
+ <button onclick="calc()">Calculate ESI</button></div>${out}
+ ${NOTE[dis]?`<p class="m">⚠ ${NOTE[dis]}</p>`:''}`}
+function calc(){W.T=$('#wT').value;W.RH=$('#wRH').value;if($('#wwet'))W.wet=$('#wwet').value;if($('#wrain'))W.rain=$('#wrain').value;if($('#wrc'))W.rcat=$('#wrc').value;W.stage=$('#wst').value;W._calc=1;render()}
+async function live(){const f=fld(),m=$('#wm');m.textContent='Loading…';
+ try{const u=`https://api.open-meteo.com/v1/forecast?latitude=${f.lat}&longitude=${f.lon}&current=relative_humidity_2m&daily=temperature_2m_max,temperature_2m_min,precipitation_sum&past_days=7&forecast_days=1&timezone=auto`;
+ const j=await (await fetch(u)).json(),d=j.daily,n=d.time.length-1;
+ W.T=((d.temperature_2m_max[n]+d.temperature_2m_min[n])/2).toFixed(1);W.RH=Math.round(j.current.relative_humidity_2m);
+ W.rain=Math.round(d.precipitation_sum.slice(0,7).reduce((a,b)=>a+(b||0),0));W.rd=d.precipitation_sum[n];
+ W.src=`Source: Open-Meteo weather model for ${f.loc} (modelled, not measured in your field). Updated ${new Date(j.current.time).toLocaleString()}. Temperature = mean of today’s forecast max and min. Choose the rainfall condition yourself.`;W._calc=0;render()}
+ catch(e){m.textContent='Could not load live weather (offline or blocked). Enter values manually.'}}
+function vInsp(){const f=fld(),ids=Object.keys(D).filter(k=>D[k].c===f.crop);dis=ids.includes(dis)?dis:ids[0];const q=Q[dis],ak=dis+'|'+f.name;ans[ak]=ans[ak]||[];
+ const h=ls.get('cp_i',[]).filter(x=>x.f===f.name).slice(-3).reverse();
+ return`<div class="card">${picker()}<label>Disease to inspect</label><select onchange="dis=this.value;render()">${ids.map(k=>`<option value="${k}" ${k===dis?'selected':''}>${D[k].n}</option>`).join('')}</select>
+ <p class="m">Walk through your field and answer what you can see. Choose “Not sure” if you cannot check — it is never counted as “No”.</p></div>
+ <div class="card"><h2>${D[dis].n}</h2>${q.map((s,i)=>{const x=ans[ak][i];return`<div class="q">${esc(s.slice(2))}<div class="row"><button class="${x==='y'?'on':'s'}" onclick="A(${i},'y')">Yes</button><button class="${x==='n'?'on':'s'}" onclick="A(${i},'n')">No</button><button class="${x==='u'?'on':'s'}" onclick="A(${i},'u')">Not sure</button></div></div>`}).join('')}
+ <button onclick="sub()">See result &amp; save</button></div>${res?`<div class="card"><h2>${res.t}</h2><p>${res.d}</p><p class="m">Answered: ${res.a} of ${q.length} · Key symptoms reported: ${res.k} · Supporting conditions reported: ${res.sp}<br>Your answers show symptoms that may be consistent with this disease. This is not a confirmed diagnosis. Please consult a local agricultural officer, KVK or TNAU extension service. If you see symptoms that do not fit, ask an expert to examine the crop.</p></div>`:''}
+ ${h.length?`<div class="card"><h2>Recent inspections</h2>${h.map(x=>`<div class="q">${x.date} · ${x.dn}<br><span class="m">${esc(x.t)}</span></div>`).join('')}</div>`:''}`}
+function A(i,v){const k=dis+'|'+fld().name;ans[k][i]=ans[k][i]===v?undefined:v;res=null;const y=scrollY;render();scrollTo(0,y)}
+function sub(){const f=fld(),k=dis+'|'+f.name;res=interp(dis,ans[k]);const h=ls.get('cp_i',[]);h.push({f:f.name,d:dis,dn:D[dis].n,date:new Date().toLocaleDateString(),t:res.t,a:ans[k]});ls.set('cp_i',h);render()}
+function vFert(){const f=fld(),ag=age(f),rows=F[f.crop],st=ls.get('cp_s',{});
+ return`<div class="card">${picker()}<p class="m">${f.crop==='rice'?'Days after transplanting':'Days after planting'}: ${ag==null?'enter planting date in Fields':ag}</p>
+ <p><b>Quantity:</b> the exact amount depends on your crop, variety, soil and soil moisture. Ask your fertilizer shop or agriculture officer for the quantity for your field size. This app only shows what and when.</p></div>
+ ${rows.map((r,i)=>{const now=ag!=null&&r[5]!=null&&ag>=r[5]&&ag<=r[6],k=f.name+'|'+f.crop+'|'+i,s=st[k]||'';
+ return`<div class="card ${now?'hl':''}"><h2>${r[0]}${now?' — due now':''}</h2><b>${r[1]}</b> · ${r[2]}<br>Product: ${r[3]}<br>${r[4]}
+ ${r[7].length?`<div class="m">Brands: ${r[7].map(b=>BR[b]).join(' · ')}</div>`:''}
+ <label>My record</label><select onchange="fs('${k}',this.value)"><option value="">Not recorded</option>${['Completed','Delayed','Skipped','Partially completed'].map(o=>`<option ${s===o?'selected':''}>${o}</option>`).join('')}</select></div>`}).join('')}
+ <p class="m">Fertilizer is a crop-nutrition decision and is kept separate from disease alerts. Schedule from the ICAR-based chart you supplied; verify with a local agricultural officer.</p>`}
+function fs(k,v){const s=ls.get('cp_s',{});s[k]=v;ls.set('cp_s',s)}
+render();
+</script></body></html>
